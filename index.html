@@ -1,0 +1,1841 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Acoustic Decibel Meter</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Custom dark-mode scrollbar for the 1-minute average log container */
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 8px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #0f172a;
+            border-radius: 6px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 6px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+        }
+
+        /* Tabular numbers prevent horizontal jitter when numbers update */
+        .tabular-nums {
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Smooth vertical gradient scale from Red (top, 120dB) through Orange & Yellow to Green (bottom, 30dB) */
+        .db-gradient-bar {
+            background: linear-gradient(
+                to bottom,
+                #ef4444 0%,     /* 120 dB - Red */
+                #f97316 28%,    /* ~95 dB - Orange */
+                #eab308 58%,    /* ~68 dB - Yellow */
+                #10b981 100%    /* 30 dB - Green */
+            );
+        }
+
+        /* Smooth transitions for the sliding pointer */
+        #scale-pointer {
+            transition: top 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+    </style>
+</head>
+<body class="bg-[#090d16] text-slate-100 min-h-screen flex flex-col font-sans antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
+
+    <!-- Top Navigation / Status Header -->
+    <header class="border-b border-slate-800 bg-[#0f172a]/90 backdrop-blur-md sticky top-0 z-30 shadow-lg shadow-black/20">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-md shadow-emerald-500/20">
+                    <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-lg font-bold tracking-tight text-slate-50 leading-tight">Acoustic Decibel Meter</h1>
+                    <p class="text-xs text-slate-400">Real-Time Sound Decibel Monitor and Exposure Guide</p>
+                </div>
+            </div>
+
+            <!-- Right Header Controls: Status Pill, Active Response Mode Badge, Offset Badge & Settings Button -->
+            <div class="flex items-center gap-2.5 sm:gap-3">
+                <div id="status-badge" class="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900 border border-slate-700/80 text-xs font-medium text-slate-300">
+                    <span id="status-dot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+                    <span id="status-text">Standby — Ready</span>
+                </div>
+
+                <!-- Active Response Mode Badge -->
+                <div id="header-mode-badge" class="px-2.5 py-1.5 rounded-full bg-sky-950/70 border border-sky-700/60 text-xs font-mono font-semibold text-sky-300 tracking-wide">
+                    FAST
+                </div>
+
+                <!-- Active Calibration Offset Badge -->
+                <div id="header-offset-badge" class="px-3 py-1.5 rounded-full bg-emerald-950/70 border border-emerald-700/60 text-xs font-mono font-semibold text-emerald-400 tabular-nums">
+                    Offset: 0 dB
+                </div>
+
+                <!-- Settings Button -->
+                <button id="open-settings-btn" type="button" class="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-[0.98] text-slate-100 border border-slate-700 text-xs font-semibold shadow-sm transition-all flex items-center gap-1.5 cursor-pointer">
+                    <svg class="w-4 h-4 text-slate-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.324.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 011.37.49l1.296 2.247a1.125 1.125 0 01-.26 1.431l-1.003.827c-.293.24-.438.613-.431.992a6.759 6.759 0 010 .255c-.007.378.138.75.43.99l1.005.828c.424.35.534.954.26 1.43l-1.298 2.247a1.125 1.125 0 01-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.57 6.57 0 01-.22.128c-.331.183-.581.495-.644.869l-.213 1.28c-.09.543-.56.941-1.11.941h-2.594c-.55 0-1.02-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 01-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 01-1.369-.49l-1.297-2.247a1.125 1.125 0 01.26-1.431l1.004-.827c.292-.24.437-.613.43-.992a6.932 6.932 0 010-.255c.007-.378-.138-.75-.43-.99l-1.004-.828a1.125 1.125 0 01-.26-1.43l1.297-2.247a1.125 1.125 0 011.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.281z" />
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                    </svg>
+                    <span>Settings</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Non-intrusive Notification Banner (Replaces alert()) -->
+    <div id="toast-banner" class="hidden max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-4 z-20">
+        <div id="toast-content" class="rounded-xl px-4 py-3 text-sm flex items-center justify-between gap-3 border bg-amber-950/80 border-amber-700/70 text-amber-200 shadow-lg">
+            <span id="toast-message"></span>
+            <button id="toast-dismiss-btn" type="button" class="text-xs uppercase tracking-wider font-semibold px-2.5 py-1 rounded hover:bg-amber-800/50 cursor-pointer">Dismiss</button>
+        </div>
+    </div>
+
+    <!-- Main 3-Column Workspace -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+
+            <!-- =====================================================================
+                 LEFT COLUMN: Vertical Decibel Scale, Sliding Pointer & NIOSH Exposure Guide
+                 ===================================================================== -->
+            <section class="lg:col-span-5 bg-[#0f172a] border border-slate-800 rounded-2xl p-5 shadow-xl shadow-black/25 flex flex-col">
+                <div class="flex items-center justify-between mb-4 pb-3 border-b border-slate-800">
+                    <div>
+                        <h2 class="text-sm font-bold uppercase tracking-wider text-slate-200">NIOSH Exposure Time</h2>
+                        <p class="text-xs text-slate-400 mt-0.5">30–120 dBA • 85 dBA / 8 hr (3 dB Exchange)</p>
+                    </div>
+                    <span class="text-xs font-mono font-semibold px-2.5 py-1 rounded-lg bg-slate-800/90 text-slate-300 border border-slate-700">NIOSH REL</span>
+                </div>
+
+                <!-- Scale Container -->
+                <div class="relative flex-1 flex items-stretch min-h-[470px] select-none my-2">
+                    
+                    <!-- Pointer Track (Left of Gradient Bar) -->
+                    <div class="relative w-8 flex-shrink-0">
+                        <!-- Sliding Triangular Pointer / Arrow Bullet -->
+                        <div id="scale-pointer" style="top: 100%;" class="absolute right-1 -translate-y-1/2 z-20 flex items-center pointer-events-none">
+                            <svg class="w-7 h-7 text-slate-50 drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]" viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M5 4.5L19.5 12L5 19.5L8.2 12L5 4.5Z" />
+                            </svg>
+                        </div>
+                    </div>
+
+                    <!-- Vertical Gradient Bar (Green -> Yellow -> Orange -> Red) -->
+                    <div class="relative w-6 sm:w-7 rounded-full db-gradient-bar shadow-inner ring-1 ring-white/15 flex-shrink-0 overflow-visible">
+                        <!-- Horizontal indicator line extending across the gradient bar at pointer height -->
+                        <div id="bar-indicator-line" style="top: 100%;" class="absolute left-0 right-0 h-0.5 bg-white shadow-[0_0_6px_rgba(0,0,0,0.9)] transition-all duration-300 pointer-events-none"></div>
+                    </div>
+
+                    <!-- Reference Ticks, Descriptors & NIOSH Exposure Limits (120 dBA down to 30 dBA) -->
+                    <div id="scale-labels-container" class="relative flex-1 ml-2.5 flex flex-col justify-between py-0.5">
+                        <!-- Row 1: 120 dBA (>= 115 dBA) -->
+                        <div class="flex items-center justify-between gap-2.5 pl-0.5">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <span class="w-16 flex-shrink-0 whitespace-nowrap font-mono text-xs font-bold text-red-400 tabular-nums">120 dBA</span>
+                                <span class="text-xs text-slate-300 truncate">Jet takeoff / Siren</span>
+                            </div>
+                            <span class="flex-shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-red-950/90 text-red-300 border border-red-800/70">Immediate Risk</span>
+                        </div>
+
+                        <!-- Row 2: 110 dBA (105–114 dBA; conservative upper bound 114 dBA -> < 1 min) -->
+                        <div class="flex items-center justify-between gap-2.5 pl-0.5">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <span class="w-16 flex-shrink-0 whitespace-nowrap font-mono text-xs font-bold text-red-400 tabular-nums">110 dBA</span>
+                                <span class="text-xs text-slate-300 truncate">Rock concert / Chainsaw</span>
+                            </div>
+                            <span class="flex-shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-red-950/90 text-red-300 border border-red-800/70">Less than 1 minute max</span>
+                        </div>
+
+                        <!-- Row 3: 100 dBA (95–104 dBA; conservative upper bound 104 dBA -> ~6 min) -->
+                        <div class="flex items-center justify-between gap-2.5 pl-0.5">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <span class="w-16 flex-shrink-0 whitespace-nowrap font-mono text-xs font-bold text-orange-400 tabular-nums">100 dBA</span>
+                                <span class="text-xs text-slate-300 truncate">Power tools / Subway</span>
+                            </div>
+                            <span class="flex-shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-orange-950/90 text-orange-300 border border-orange-800/70">6 minutes max</span>
+                        </div>
+
+                        <!-- Row 4: 90 dBA (85–94 dBA; conservative upper bound 94 dBA -> 1 hr) -->
+                        <div class="flex items-center justify-between gap-2.5 pl-0.5">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <span class="w-16 flex-shrink-0 whitespace-nowrap font-mono text-xs font-bold text-orange-400 tabular-nums">90 dBA</span>
+                                <span class="text-xs text-slate-300 truncate">Hair dryer / Blender</span>
+                            </div>
+                            <span class="flex-shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-950/90 text-amber-300 border border-amber-800/70">1 hour max</span>
+                        </div>
+
+                        <!-- Row 5: 80 dBA (75–84 dBA; conservative upper bound 85 dBA -> 8 hrs) -->
+                        <div class="flex items-center justify-between gap-2.5 pl-0.5">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <span class="w-16 flex-shrink-0 whitespace-nowrap font-mono text-xs font-bold text-amber-400 tabular-nums">80 dBA</span>
+                                <span class="text-xs text-slate-300 truncate">Heavy traffic / Alarm clock</span>
+                            </div>
+                            <span class="flex-shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-yellow-950/90 text-yellow-300 border border-yellow-800/70">8 hours max</span>
+                        </div>
+
+                        <!-- Row 6: 70 dBA -->
+                        <div class="flex items-center justify-between gap-2.5 pl-0.5">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <span class="w-16 flex-shrink-0 whitespace-nowrap font-mono text-xs font-bold text-yellow-400 tabular-nums">70 dBA</span>
+                                <span class="text-xs text-slate-300 truncate">Vacuum cleaner / Busy office</span>
+                            </div>
+                            <span class="flex-shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-950/80 text-emerald-300 border border-emerald-800/70">Below 85 dBA</span>
+                        </div>
+
+                        <!-- Row 7: 60 dBA -->
+                        <div class="flex items-center justify-between gap-2.5 pl-0.5">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <span class="w-16 flex-shrink-0 whitespace-nowrap font-mono text-xs font-bold text-lime-400 tabular-nums">60 dBA</span>
+                                <span class="text-xs text-slate-300 truncate">Normal conversation</span>
+                            </div>
+                            <span class="flex-shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-950/80 text-emerald-300 border border-emerald-800/70">Below 85 dBA</span>
+                        </div>
+
+                        <!-- Row 8: 50 dBA -->
+                        <div class="flex items-center justify-between gap-2.5 pl-0.5">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <span class="w-16 flex-shrink-0 whitespace-nowrap font-mono text-xs font-bold text-emerald-400 tabular-nums">50 dBA</span>
+                                <span class="text-xs text-slate-300 truncate">Quiet office / Moderate rain</span>
+                            </div>
+                            <span class="flex-shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-950/80 text-emerald-300 border border-emerald-800/70">Below 85 dBA</span>
+                        </div>
+
+                        <!-- Row 9: 40 dBA -->
+                        <div class="flex items-center justify-between gap-2.5 pl-0.5">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <span class="w-16 flex-shrink-0 whitespace-nowrap font-mono text-xs font-bold text-emerald-400 tabular-nums">40 dBA</span>
+                                <span class="text-xs text-slate-300 truncate">Library / Quiet room</span>
+                            </div>
+                            <span class="flex-shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-950/80 text-emerald-300 border border-emerald-800/70">Below 85 dBA</span>
+                        </div>
+
+                        <!-- Row 10: 30 dBA -->
+                        <div class="flex items-center justify-between gap-2.5 pl-0.5">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <span class="w-16 flex-shrink-0 whitespace-nowrap font-mono text-xs font-bold text-emerald-400 tabular-nums">30 dBA</span>
+                                <span class="text-xs text-slate-300 truncate">Whisper / Rustling leaves</span>
+                            </div>
+                            <span class="flex-shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-950/80 text-emerald-300 border border-emerald-800/70">Below 85 dBA</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Concise NIOSH Clarification Note -->
+                <p class="mt-3 pt-2.5 border-t border-slate-800/80 text-[11px] text-slate-400 leading-relaxed">
+                    NIOSH occupational exposure guidelines (85 dBA / 8 hr, 3 dB exchange rate, evaluated at upper tier bounds) are not classroom noise standards or a guarantee of safety. Hearing exposure is cumulative and estimates depend on proper microphone calibration.
+                </p>
+            </section>
+
+            <!-- =====================================================================
+                 CENTER COLUMN: Current dBA (Ones Place), LAFmax Peak & Controls
+                 ===================================================================== -->
+            <section class="lg:col-span-4 bg-[#0f172a] border border-slate-800 rounded-2xl p-6 shadow-xl shadow-black/25 flex flex-col justify-between relative z-10">
+                
+                <!-- Top Header -->
+                <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+                    <span class="text-sm font-bold uppercase tracking-wider text-slate-200">Live Meter</span>
+                    <span id="live-refresh-badge" class="text-xs text-slate-400 font-mono bg-slate-800/90 border border-slate-700/80 px-2 py-0.5 rounded">0.5s Refresh</span>
+                </div>
+
+                <!-- Center Focal Display: Current A-Weighted Decibel Rating -->
+                <div class="my-auto py-7 flex flex-col items-center text-center">
+                    <span class="text-xs font-semibold uppercase tracking-widest text-slate-400 mb-2">Current Sound Level (A-Weighted)</span>
+                    
+                    <div class="relative flex items-baseline justify-center my-2">
+                        <span id="current-db-display" class="font-mono font-extrabold text-7xl sm:text-8xl tracking-tight text-emerald-400 tabular-nums transition-colors duration-300">
+                            --
+                        </span>
+                        <span class="ml-2 text-2xl sm:text-3xl font-bold text-slate-500">dBA</span>
+                    </div>
+
+                    <span id="live-refresh-caption" class="text-[11px] font-mono text-slate-400 mt-1">Live Display • 125ms FAST Power Weighting</span>
+
+                    <!-- Dynamic Descriptor Pill (Loudness Rating & NIOSH Exposure Guideline) -->
+                    <div id="current-level-descriptor" class="mt-3 px-4 py-1.5 rounded-full bg-slate-900 border border-slate-700 text-sm font-medium text-slate-300">
+                        Press Start Microphone or Enable Simulator
+                    </div>
+
+                    <!-- Peak Reading Card (LAFmax) + Reset Button -->
+                    <div class="w-full mt-8 p-4 rounded-2xl bg-[#1e293b]/70 border border-slate-700/80 flex items-center justify-between gap-3">
+                        <div class="text-left">
+                            <div class="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                                <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 18L9 11.25l4.306 4.307a11.95 11.95 0 015.814-5.519l2.74-1.22m0 0l-5.94-2.28m5.94 2.28l-2.28 5.941" />
+                                </svg>
+                                Peak Level (LAFmax)
+                            </div>
+                            <div class="mt-1 flex items-baseline gap-1.5">
+                                <span id="peak-db-display" class="font-mono font-bold text-3xl text-slate-50 tabular-nums">--</span>
+                                <span class="text-sm font-semibold text-slate-400">dBA</span>
+                            </div>
+                            <div id="peak-timestamp" class="text-[11px] text-slate-400 mt-0.5">Max FAST A-weighted level</div>
+                        </div>
+
+                        <button id="reset-peak-btn" type="button" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 text-slate-200 hover:text-white border border-slate-600 font-semibold text-xs uppercase tracking-wider transition-all flex items-center gap-1.5 shadow-sm cursor-pointer" title="Reset LAFmax Peak Value">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
+                            </svg>
+                            Reset
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Bottom Controls: Microphone Toggle & Test Simulator -->
+                <div class="space-y-3 pt-4 border-t border-slate-800 relative z-20">
+                    <!-- Primary Mic Start/Stop Button -->
+                    <button id="mic-toggle-btn" type="button" class="w-full py-3.5 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white font-semibold text-sm shadow-lg shadow-emerald-950/60 transition-all flex items-center justify-center gap-2.5 cursor-pointer">
+                        <svg id="mic-icon" class="w-5 h-5 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
+                        </svg>
+                        <span id="mic-btn-label" class="pointer-events-none">Start Microphone</span>
+                    </button>
+
+                    <!-- Simulation / Test Slider Toggle -->
+                    <div class="p-3.5 rounded-xl bg-[#1e293b]/60 border border-slate-700/80">
+                        <div class="flex items-center justify-between">
+                            <label for="sim-toggle" class="text-xs font-semibold text-slate-300 flex items-center gap-2 cursor-pointer select-none">
+                                <span>Test Simulator Mode</span>
+                            </label>
+                            <input id="sim-toggle" type="checkbox" class="w-4 h-4 rounded accent-emerald-500 cursor-pointer">
+                        </div>
+                        
+                        <div id="sim-controls" class="hidden mt-3 pt-2.5 border-t border-slate-700/80">
+                            <div class="flex items-center justify-between text-xs text-slate-400 mb-1.5">
+                                <span>Simulated Level</span>
+                                <span id="sim-slider-val" class="font-mono font-bold text-emerald-400">65 dBA</span>
+                            </div>
+                            <input id="sim-slider" type="range" min="30" max="120" value="65" class="w-full accent-emerald-500 cursor-pointer">
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- =====================================================================
+                 RIGHT COLUMN: 1-Minute Energy-Integrated LAeq Log
+                 ===================================================================== -->
+            <section class="lg:col-span-3 bg-[#0f172a] border border-slate-800 rounded-2xl p-5 shadow-xl shadow-black/25 flex flex-col">
+                <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+                    <div>
+                        <h2 class="text-sm font-bold uppercase tracking-wider text-slate-200">1-Minute LAeq Log</h2>
+                        <p class="text-xs text-slate-400 mt-0.5">Energy-averaged per 60s active audio</p>
+                    </div>
+                    <button id="clear-log-btn" type="button" class="text-xs font-medium px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-colors cursor-pointer" title="Clear Log History">
+                        Clear
+                    </button>
+                </div>
+
+                <!-- Next Log Countdown, Live Minute LAeq & Session NIOSH Dose -->
+                <div class="mt-3 mb-3 p-3 rounded-xl bg-[#1e293b]/70 border border-slate-700/80">
+                    <div class="flex items-center justify-between text-xs mb-1.5">
+                        <span class="text-slate-400">Active audio remaining:</span>
+                        <span id="minute-countdown" class="font-mono font-semibold text-slate-100 tabular-nums">60s</span>
+                    </div>
+                    <!-- Progress bar for 60s active measurement window -->
+                    <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                        <div id="minute-progress-bar" class="h-full bg-emerald-500 transition-all duration-500" style="width: 0%;"></div>
+                    </div>
+                    <div class="flex items-center justify-between text-[11px] text-slate-400 mt-2">
+                        <span>Current interval LAeq:</span>
+                        <span id="running-minute-avg" class="font-mono font-semibold text-slate-200 tabular-nums">-- dBA</span>
+                    </div>
+                    <div class="flex items-center justify-between text-[11px] text-slate-400 mt-1 pt-1 border-t border-slate-700/60">
+                        <span title="Cumulative NIOSH exposure dose accumulated during this active measurement session only (85 dBA = 100% over 8 hours, 3 dB exchange rate; evaluates levels >= 80 dBA)">Session NIOSH Dose:</span>
+                        <span id="session-niosh-dose" class="font-mono font-semibold text-emerald-400 tabular-nums">0.00%</span>
+                    </div>
+                    <p class="mt-1 text-[10px] text-slate-500 leading-tight">
+                        Tracks active measurement duration (pauses preserve progress); session only, not full-workday total.
+                    </p>
+                </div>
+
+                <!-- Scrollable Log Text Box -->
+                <div class="flex-1 flex flex-col min-h-[290px] max-h-[450px]">
+                    <div class="flex items-center justify-between px-3 py-2 bg-[#1e293b] border border-b-0 border-slate-700/80 rounded-t-xl text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                        <span>Timestamp</span>
+                        <span>1-Min LAeq</span>
+                    </div>
+                    
+                    <div id="log-scroll-box" class="flex-1 overflow-y-auto custom-scrollbar bg-[#090d16]/70 border border-slate-800 rounded-b-xl p-2 font-mono text-sm space-y-1.5">
+                        <!-- Placeholder empty state -->
+                        <div id="log-empty-state" class="h-full flex flex-col items-center justify-center text-center p-4 text-slate-500 text-xs font-sans">
+                            <svg class="w-7 h-7 mb-2 text-slate-600" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" />
+                            </svg>
+                            <p class="font-medium text-slate-400">Waiting for first 60s of active audio...</p>
+                            <p class="mt-1 text-[11px] text-slate-500">Energy-integrated LAeq entries append after each 60s active interval.</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+        </div>
+    </main>
+
+    <!-- =========================================================================
+         RIGHT-SIDE SLIDE-OVER SETTINGS & CALIBRATION DRAWER
+         ========================================================================= -->
+    <aside id="settings-drawer" class="fixed top-0 right-0 bottom-0 w-full sm:w-[390px] bg-[#0f172a] border-l border-slate-800 shadow-2xl shadow-black/70 z-40 transform translate-x-full transition-transform duration-300 ease-out flex flex-col">
+        
+        <!-- Drawer Header -->
+        <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between bg-[#1e293b]/60">
+            <div class="flex items-center gap-2">
+                <svg class="w-5 h-5 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 11-3 0m3 0a1.5 1.5 0 10-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-9.75 0h9.75" />
+                </svg>
+                <h2 class="text-base font-bold text-slate-50">Calibration &amp; Audio Diagnostics</h2>
+            </div>
+            <button id="close-settings-btn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-colors cursor-pointer" title="Close Settings">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+            </button>
+        </div>
+
+        <!-- Drawer Content -->
+        <div class="flex-1 overflow-y-auto custom-scrollbar p-5 space-y-4">
+            <p class="text-xs text-slate-400 leading-relaxed">
+                Digital <span class="font-mono text-slate-300">dBFS</span> signals cannot automatically convert to acoustic <span class="font-mono text-slate-300">dBA SPL</span> without calibration specific to your microphone and computer.
+            </p>
+
+            <!-- Live Calibration Monitor Box -->
+            <div class="p-4 rounded-2xl bg-[#090d16] border border-slate-800 text-white shadow-inner">
+                <div class="flex items-center justify-between text-xs text-slate-400 mb-1">
+                    <span class="uppercase tracking-wider font-semibold">Calibrated Reading</span>
+                    <span class="font-mono text-emerald-400">A-Weighted</span>
+                </div>
+                <div class="flex items-baseline gap-2 my-1">
+                    <span id="drawer-calibrated-db" class="font-mono font-extrabold text-5xl text-slate-50 tabular-nums">--</span>
+                    <span class="text-lg font-bold text-slate-500">dBA</span>
+                </div>
+                <div class="mt-3 pt-2.5 border-t border-slate-800 flex items-center justify-between text-xs">
+                    <span class="text-slate-400">A-Weighted Signal:</span>
+                    <span id="drawer-raw-dbfs" class="font-mono font-semibold text-slate-300 tabular-nums">-- dBFS(A)</span>
+                </div>
+                <div class="mt-1 flex items-center justify-between text-xs">
+                    <span class="text-slate-400">Nominal + User Trim Offset:</span>
+                    <span id="drawer-effective-offset" class="font-mono font-semibold text-emerald-400 tabular-nums">+100 dB</span>
+                </div>
+            </div>
+
+            <!-- Reference SPL Meter Quick-Match Calibration -->
+            <div class="p-4 rounded-2xl bg-[#1e293b]/60 border border-slate-700/80">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-xs font-bold uppercase tracking-wider text-slate-300">Match Reference SPL Meter</span>
+                    <span class="text-[10px] font-mono text-slate-400">Single-Point</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <input id="ref-meter-input" type="number" min="30" max="120" step="1" placeholder="e.g. 65" class="w-full px-3 py-2 rounded-xl bg-[#090d16] border border-slate-700 font-mono text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500 tabular-nums">
+                    <button id="match-ref-btn" type="button" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 border border-slate-600 text-xs font-semibold text-slate-100 whitespace-nowrap transition-all cursor-pointer">
+                        Match dBA
+                    </button>
+                </div>
+                <p class="mt-2 text-[11px] text-slate-400 leading-relaxed">
+                    Enter the steady reading from a physical SPL meter to auto-set trim for this device. Matching a single level does not guarantee accuracy across all frequencies or sound levels.
+                </p>
+            </div>
+
+            <!-- Response Weighting (Fast / Slow) Segmented Toggle -->
+            <div class="p-4 rounded-2xl bg-[#1e293b]/60 border border-slate-700/80">
+                <div class="flex items-center justify-between mb-2.5">
+                    <span class="text-xs font-bold uppercase tracking-wider text-slate-300">Time Weighting</span>
+                    <span id="drawer-mode-tag" class="font-mono text-[11px] font-semibold px-2 py-0.5 rounded bg-sky-950/80 border border-sky-700/60 text-sky-300">Fast (125ms)</span>
+                </div>
+
+                <!-- Segmented Control -->
+                <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#090d16] border border-slate-800">
+                    <button id="mode-fast-btn" type="button" class="py-2 px-3 rounded-lg bg-emerald-600 text-white font-semibold text-xs transition-all shadow-sm cursor-pointer">
+                        Fast (125ms)
+                    </button>
+                    <button id="mode-slow-btn" type="button" class="py-2 px-3 rounded-lg text-slate-400 hover:text-slate-100 font-semibold text-xs transition-all cursor-pointer">
+                        Slow (1.0s)
+                    </button>
+                </div>
+
+                <p id="mode-helper-text" class="mt-2.5 text-[11px] text-slate-400 leading-relaxed">
+                    <strong class="text-slate-200">Fast (125ms):</strong> Linear mean-square power exponential averaging with τ = 125ms (0.5s display refresh).
+                </p>
+            </div>
+
+            <!-- Trim Offset Adjuster -->
+            <div class="p-4 rounded-2xl bg-[#1e293b]/60 border border-slate-700/80">
+                <div class="flex items-center justify-between mb-3">
+                    <span class="text-xs font-bold uppercase tracking-wider text-slate-300">User Trim Adjustment</span>
+                    <span id="drawer-trim-display" class="font-mono font-bold text-base px-2.5 py-0.5 rounded-lg bg-[#090d16] border border-slate-700 text-emerald-400 tabular-nums">0 dB</span>
+                </div>
+
+                <!-- 4 Trim Buttons: -5 dB, -1 dB, +1 dB, +5 dB -->
+                <div class="grid grid-cols-4 gap-2">
+                    <button id="trim-minus-5" type="button" class="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 border border-slate-600 font-mono font-bold text-xs text-slate-100 shadow-sm transition-all cursor-pointer">
+                        -5 dB
+                    </button>
+                    <button id="trim-minus-1" type="button" class="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 border border-slate-600 font-mono font-bold text-xs text-slate-100 shadow-sm transition-all cursor-pointer">
+                        -1 dB
+                    </button>
+                    <button id="trim-plus-1" type="button" class="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 border border-slate-600 font-mono font-bold text-xs text-slate-100 shadow-sm transition-all cursor-pointer">
+                        +1 dB
+                    </button>
+                    <button id="trim-plus-5" type="button" class="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 border border-slate-600 font-mono font-bold text-xs text-slate-100 shadow-sm transition-all cursor-pointer">
+                        +5 dB
+                    </button>
+                </div>
+
+                <div class="mt-3 flex items-center justify-between text-[11px] text-slate-400">
+                    <span>Range: -30 dB to +30 dB (Nominal +100)</span>
+                    <button id="reset-trim-btn" type="button" class="text-slate-200 hover:text-white font-semibold underline cursor-pointer">
+                        Reset Default
+                    </button>
+                </div>
+            </div>
+
+            <!-- Microphone Track & Hardware Diagnostics -->
+            <div class="p-4 rounded-2xl bg-[#1e293b]/60 border border-slate-700/80">
+                <div class="flex items-center justify-between mb-2.5">
+                    <span class="text-xs font-bold uppercase tracking-wider text-slate-300">Microphone Diagnostics</span>
+                    <span id="diag-engine-tag" class="font-mono text-[10px] px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-400">Inactive</span>
+                </div>
+                <div class="space-y-1.5 text-xs">
+                    <div class="flex items-center justify-between">
+                        <span class="text-slate-400">Sample Rate:</span>
+                        <span id="diag-sample-rate" class="font-mono text-slate-200 tabular-nums">--</span>
+                    </div>
+                    <div class="flex items-center justify-between">
+                        <span class="text-slate-400">Channel Count:</span>
+                        <span id="diag-channel-count" class="font-mono text-slate-200 tabular-nums">--</span>
+                    </div>
+                    <div class="flex items-center justify-between">
+                        <span class="text-slate-400">Echo Cancellation:</span>
+                        <span id="diag-echo-cancel" class="font-mono text-slate-200">--</span>
+                    </div>
+                    <div class="flex items-center justify-between">
+                        <span class="text-slate-400">Noise Suppression:</span>
+                        <span id="diag-noise-supp" class="font-mono text-slate-200">--</span>
+                    </div>
+                    <div class="flex items-center justify-between">
+                        <span class="text-slate-400">Auto Gain Control (AGC):</span>
+                        <span id="diag-agc" class="font-mono text-slate-200">--</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Save Confirmation Feedback -->
+            <div id="save-confirmation" class="hidden px-3.5 py-2.5 rounded-xl bg-emerald-950/80 border border-emerald-700/70 text-emerald-300 text-xs font-medium flex items-center gap-2">
+                <svg class="w-4 h-4 text-emerald-400 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" />
+                </svg>
+                <span>Calibration settings saved to this browser!</span>
+            </div>
+        </div>
+
+        <!-- Drawer Footer -->
+        <div class="p-4 border-t border-slate-800 bg-[#1e293b]/50 flex items-center gap-2.5">
+            <button id="save-calibration-btn" type="button" class="flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white font-semibold text-xs uppercase tracking-wider shadow-sm transition-all cursor-pointer">
+                Save Calibration
+            </button>
+            <button id="drawer-done-btn" type="button" class="py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-semibold text-xs uppercase tracking-wider transition-all cursor-pointer">
+                Done
+            </button>
+        </div>
+    </aside>
+
+    <!-- =========================================================================
+         APPLICATION LOGIC (Single Authoritative Implementation)
+         ========================================================================= -->
+    <script>
+        const MIN_DB = 30;
+        const MAX_DB = 120;
+        const BASELINE_OFFSET = 100; // Nominal starting offset (+100 dB); requires device-specific trim calibration
+        const STORAGE_KEY = 'acoustic_decibel_meter_trim_offset';
+        const MODE_STORAGE_KEY = 'acoustic_decibel_meter_response_mode';
+        const LAEQ_INTERVAL_SECONDS = 60.0;
+
+        // Application State
+        let isMicActive = false;
+        let isStartingMic = false;
+        let isSimActive = false;
+        let audioContext = null;
+        let micSourceNode = null;
+        let aWeightingStages = [];
+        let workletNode = null;
+        let scriptFallbackNode = null;
+        let silentSinkNode = null;
+        let micStream = null;
+        let activeSampleRate = 48000;
+
+        // Calibration & response weighting state
+        let trimOffset = 0;             // -30 dB to +30 dB user adjustment around nominal +100 baseline
+        let responseMode = 'fast';      // 'fast' (125ms linear power) or 'slow' (1.0s linear power)
+        let latestRawDbfs = null;       // Active A-weighted dBFS (FAST or SLOW)
+
+        // Linear Mean-Square Energy State (p_A^2)
+        let smoothedFastEnergy = null;  // Exponentially weighted mean-square A-weighted power (tau = 0.125s)
+        let smoothedSlowEnergy = null;  // Exponentially weighted mean-square A-weighted power (tau = 1.0s)
+        let lastSimUpdateTime = null;   // Timestamp (ms) for simulator dt integration
+
+        // Latest continuous measurements (in dBA)
+        let latestFastDba = null;       // LAF (125ms FAST A-weighted level)
+        let latestSlowDba = null;       // LAS (1.0s SLOW A-weighted level)
+        let latestActiveDba = null;     // Active display mode level (LAF or LAS)
+        let peakDba = null;             // LAFmax: maximum FAST A-weighted level observed in session
+
+        // 1-Minute Energy-Integrated LAeq & Cumulative Session NIOSH Dose State
+        // Calibrated acoustic power is integrated block-by-block at the time of measurement so
+        // subsequent trim adjustments do not retroactively alter previously recorded energy.
+        let minuteCalibratedEnergySum = 0; // Accumulated integral of calibrated p_A^2 * dt (in calibrated power-seconds)
+        let minuteSampleWeight = 0;        // Accumulated active audio duration in current 60s window (in seconds)
+        let cumulativeNioshDosePct = 0;    // Cumulative session NIOSH dose percentage (85 dBA = 100% over 8 hr)
+
+        // Timers
+        let simLoopId = null;
+        let displayIntervalId = null;
+        let statusTickIntervalId = null;
+
+        // DOM Elements
+        const statusDot = document.getElementById('status-dot');
+        const statusText = document.getElementById('status-text');
+        const toastBanner = document.getElementById('toast-banner');
+        const toastMessage = document.getElementById('toast-message');
+        const toastDismissBtn = document.getElementById('toast-dismiss-btn');
+
+        const scalePointer = document.getElementById('scale-pointer');
+        const barIndicatorLine = document.getElementById('bar-indicator-line');
+
+        const currentDbDisplay = document.getElementById('current-db-display');
+        const liveRefreshBadge = document.getElementById('live-refresh-badge');
+        const liveRefreshCaption = document.getElementById('live-refresh-caption');
+        const currentLevelDescriptor = document.getElementById('current-level-descriptor');
+        const peakDbDisplay = document.getElementById('peak-db-display');
+        const peakTimestamp = document.getElementById('peak-timestamp');
+        const resetPeakBtn = document.getElementById('reset-peak-btn');
+
+        const micToggleBtn = document.getElementById('mic-toggle-btn');
+        const micBtnLabel = document.getElementById('mic-btn-label');
+        const simToggle = document.getElementById('sim-toggle');
+        const simControls = document.getElementById('sim-controls');
+        const simSlider = document.getElementById('sim-slider');
+        const simSliderVal = document.getElementById('sim-slider-val');
+
+        const minuteCountdown = document.getElementById('minute-countdown');
+        const minuteProgressBar = document.getElementById('minute-progress-bar');
+        const runningMinuteAvg = document.getElementById('running-minute-avg');
+        const sessionNioshDose = document.getElementById('session-niosh-dose');
+        const logScrollBox = document.getElementById('log-scroll-box');
+        const logEmptyState = document.getElementById('log-empty-state');
+        const clearLogBtn = document.getElementById('clear-log-btn');
+
+        // Settings, Calibration & Diagnostics Drawer DOM Elements
+        const openSettingsBtn = document.getElementById('open-settings-btn');
+        const closeSettingsBtn = document.getElementById('close-settings-btn');
+        const drawerDoneBtn = document.getElementById('drawer-done-btn');
+        const settingsDrawer = document.getElementById('settings-drawer');
+        const headerModeBadge = document.getElementById('header-mode-badge');
+        const headerOffsetBadge = document.getElementById('header-offset-badge');
+        const drawerCalibratedDb = document.getElementById('drawer-calibrated-db');
+        const drawerRawDbfs = document.getElementById('drawer-raw-dbfs');
+        const drawerEffectiveOffset = document.getElementById('drawer-effective-offset');
+        const refMeterInput = document.getElementById('ref-meter-input');
+        const matchRefBtn = document.getElementById('match-ref-btn');
+        const drawerModeTag = document.getElementById('drawer-mode-tag');
+        const modeFastBtn = document.getElementById('mode-fast-btn');
+        const modeSlowBtn = document.getElementById('mode-slow-btn');
+        const modeHelperText = document.getElementById('mode-helper-text');
+        const drawerTrimDisplay = document.getElementById('drawer-trim-display');
+        const trimMinus5Btn = document.getElementById('trim-minus-5');
+        const trimMinus1Btn = document.getElementById('trim-minus-1');
+        const trimPlus1Btn = document.getElementById('trim-plus-1');
+        const trimPlus5Btn = document.getElementById('trim-plus-5');
+        const resetTrimBtn = document.getElementById('reset-trim-btn');
+        const saveCalibrationBtn = document.getElementById('save-calibration-btn');
+        const saveConfirmation = document.getElementById('save-confirmation');
+
+        // Diagnostic Elements
+        const diagEngineTag = document.getElementById('diag-engine-tag');
+        const diagSampleRate = document.getElementById('diag-sample-rate');
+        const diagChannelCount = document.getElementById('diag-channel-count');
+        const diagEchoCancel = document.getElementById('diag-echo-cancel');
+        const diagNoiseSupp = document.getElementById('diag-noise-supp');
+        const diagAgc = document.getElementById('diag-agc');
+
+        /**
+         * Display a non-intrusive notification banner at the top of the workspace.
+         */
+        function showToast(message) {
+            toastMessage.textContent = message;
+            toastBanner.classList.remove('hidden');
+        }
+
+        toastDismissBtn.addEventListener('click', () => {
+            toastBanner.classList.add('hidden');
+        });
+
+        /**
+         * Format a Date object into a clean 12-hour timestamp (e.g., 2:22:35 PM).
+         */
+        function formatTime(dateObj) {
+            return dateObj.toLocaleTimeString([], {
+                hour: 'numeric',
+                minute: '2-digit',
+                second: '2-digit'
+            });
+        }
+
+        /**
+         * Compute exact 2nd-order IIR biquad coefficients for the standardized analog A-weighting
+         * transfer function H_A(s) at the actual AudioContext sample rate using the bilinear
+         * transformation s = c * (1 - z^-1) / (1 + z^-1) pre-warped at f_ref = 1,000 Hz.
+         *
+         * Standardized analog poles & zeros:
+         *   f1 = 20.598997 Hz (double real pole, w1 = 2*pi*f1)
+         *   f2 = 107.65265 Hz (single real pole, w2 = 2*pi*f2)
+         *   f3 = 737.86223 Hz (single real pole, w3 = 2*pi*f3)
+         *   f4 = 12194.217 Hz (double real pole, w4 = 2*pi*f4)
+         *   Four zeros at s = 0 (s^4 in numerator)
+         *
+         * Cascaded into three unconditional-stability 2nd-order sections (all poles strictly inside |z| < 1)
+         * and normalized so |H_A(1,000 Hz)| = 1.000000 (0.000 dB).
+         */
+        function createAWeightingFilterChain(ctx) {
+            const fs = ctx.sampleRate;
+            const w1 = 2 * Math.PI * 20.598997;
+            const w2 = 2 * Math.PI * 107.65265;
+            const w3 = 2 * Math.PI * 737.86223;
+            const w4 = 2 * Math.PI * 12194.217;
+            const fRef = 1000.0;
+            const wRef = 2 * Math.PI * fRef;
+
+            // Bilinear transform warping constant pre-warped at 1,000 Hz
+            const c = wRef / Math.tan(wRef / (2 * fs));
+            const c2 = c * c;
+
+            // Transform an analog 2nd-order transfer function (B2*s^2 + B1*s + B0) / (A2*s^2 + A1*s + A0)
+            function bilinearBiquad(B2, B1, B0, A2, A1, A0) {
+                const a0 = A2 * c2 + A1 * c + A0;
+                const a1 = (-2 * A2 * c2 + 2 * A0) / a0;
+                const a2 = (A2 * c2 - A1 * c + A0) / a0;
+                const b0 = (B2 * c2 + B1 * c + B0) / a0;
+                const b1 = (-2 * B2 * c2 + 2 * B0) / a0;
+                const b2 = (B2 * c2 - B1 * c + B0) / a0;
+                return { b: [b0, b1, b2], a: [1, a1, a2] };
+            }
+
+            // Evaluate exact digital frequency response magnitude |H(e^{j*w})| at frequency fHz
+            function evalBiquadMag(b, a, fHz) {
+                const w = (2 * Math.PI * fHz) / fs;
+                const cos1 = Math.cos(w);
+                const sin1 = Math.sin(w);
+                const cos2 = Math.cos(2 * w);
+                const sin2 = Math.sin(2 * w);
+
+                const numRe = b[0] + b[1] * cos1 + b[2] * cos2;
+                const numIm = -(b[1] * sin1 + b[2] * sin2);
+                const denRe = a[0] + a[1] * cos1 + a[2] * cos2;
+                const denIm = -(a[1] * sin1 + a[2] * sin2);
+
+                const numMag2 = numRe * numRe + numIm * numIm;
+                const denMag2 = denRe * denRe + denIm * denIm;
+                return Math.sqrt(numMag2 / denMag2);
+            }
+
+            // Stage 1: s^2 / (s + w1)^2
+            const s1 = bilinearBiquad(1, 0, 0, 1, 2 * w1, w1 * w1);
+
+            // Stage 2: s^2 / ((s + w2)(s + w3))
+            const s2 = bilinearBiquad(1, 0, 0, 1, w2 + w3, w2 * w3);
+
+            // Stage 3: w4^2 / (s + w4)^2 (low-frequency gain = 1, normalized at 1,000 Hz below)
+            const s3Raw = bilinearBiquad(0, 0, w4 * w4, 1, 2 * w4, w4 * w4);
+
+            // Normalize total cascaded digital gain so |H(1000 Hz)| = 1.000000 (0.000 dB)
+            const g1000 = evalBiquadMag(s1.b, s1.a, fRef)
+                        * evalBiquadMag(s2.b, s2.a, fRef)
+                        * evalBiquadMag(s3Raw.b, s3Raw.a, fRef);
+            const kNorm = 1 / g1000;
+            const b3 = [s3Raw.b[0] * kNorm, s3Raw.b[1] * kNorm, s3Raw.b[2] * kNorm];
+
+            return [
+                ctx.createIIRFilter(s1.b, s1.a),
+                ctx.createIIRFilter(s2.b, s2.a),
+                ctx.createIIRFilter(b3, s3Raw.a)
+            ];
+        }
+
+        /**
+         * Map a rounded A-weighted decibel value (dBA) to its loudness category,
+         * conservative NIOSH exposure guideline (85 dBA / 8 hr, 3 dB exchange rate),
+         * and color classes. Preserves the exact 10 dB category boundaries.
+         */
+        function getDbCategory(dba) {
+            if (dba >= 115) {
+                return {
+                    summary: 'Extreme — Immediate Risk',
+                    textClass: 'text-red-400',
+                    pillClass: 'bg-red-950/90 border-red-700/80 text-red-200',
+                    logBadgeClass: 'bg-red-950/90 text-red-300 border-red-800/70'
+                };
+            }
+            if (dba >= 105) {
+                return {
+                    summary: 'Very Loud — Less than 1 minute max',
+                    textClass: 'text-red-400',
+                    pillClass: 'bg-red-950/90 border-red-700/80 text-red-200',
+                    logBadgeClass: 'bg-red-950/90 text-red-300 border-red-800/70'
+                };
+            }
+            if (dba >= 95) {
+                return {
+                    summary: 'Loud — 6 minutes max',
+                    textClass: 'text-orange-400',
+                    pillClass: 'bg-orange-950/90 border-orange-700/80 text-orange-200',
+                    logBadgeClass: 'bg-orange-950/90 text-orange-300 border-orange-800/70'
+                };
+            }
+            if (dba >= 85) {
+                return {
+                    summary: 'High — 1 hour max',
+                    textClass: 'text-orange-400',
+                    pillClass: 'bg-amber-950/90 border-amber-700/80 text-amber-200',
+                    logBadgeClass: 'bg-amber-950/90 text-amber-300 border-amber-800/70'
+                };
+            }
+            if (dba >= 75) {
+                return {
+                    summary: 'Elevated — 8 hours max',
+                    textClass: 'text-amber-400',
+                    pillClass: 'bg-yellow-950/90 border-yellow-700/80 text-yellow-200',
+                    logBadgeClass: 'bg-yellow-950/90 text-yellow-300 border-yellow-800/70'
+                };
+            }
+            if (dba >= 55) {
+                return {
+                    summary: 'Moderate — Below 85 dBA',
+                    textClass: 'text-lime-400',
+                    pillClass: 'bg-emerald-950/80 border-emerald-700/70 text-emerald-200',
+                    logBadgeClass: 'bg-emerald-950/80 text-emerald-300 border-emerald-800/70'
+                };
+            }
+            return {
+                summary: 'Quiet — Below 85 dBA',
+                textClass: 'text-emerald-400',
+                pillClass: 'bg-emerald-950/80 border-emerald-700/70 text-emerald-200',
+                logBadgeClass: 'bg-emerald-950/80 text-emerald-300 border-emerald-800/70'
+            };
+        }
+
+        /**
+         * Position the sliding pointer and indicator bar along the 30 dBA – 120 dBA vertical scale.
+         */
+        function updateScalePointer(dbValue) {
+            const clamped = Math.max(MIN_DB, Math.min(MAX_DB, dbValue));
+            const pctFromBottom = ((clamped - MIN_DB) / (MAX_DB - MIN_DB)) * 100;
+            const topPercent = Math.max(0, Math.min(100, 100 - pctFromBottom));
+            scalePointer.style.top = `${topPercent}%`;
+            barIndicatorLine.style.top = `${topPercent}%`;
+        }
+
+        /**
+         * Append a timestamped 1-minute energy-integrated LAeq entry to the scrollable log container.
+         */
+        function appendMinuteLogEntry(laeqDb) {
+            if (logEmptyState && logEmptyState.parentNode === logScrollBox) {
+                logScrollBox.removeChild(logEmptyState);
+            }
+
+            const category = getDbCategory(laeqDb);
+            const row = document.createElement('div');
+            row.className = 'flex items-center justify-between px-3 py-2 rounded-lg bg-slate-900/90 border border-slate-800 text-xs';
+
+            const timeSpan = document.createElement('span');
+            timeSpan.className = 'text-slate-400 tabular-nums';
+            timeSpan.textContent = formatTime(new Date());
+
+            const valSpan = document.createElement('span');
+            valSpan.className = `font-bold px-2 py-0.5 rounded border tabular-nums ${category.logBadgeClass}`;
+            valSpan.textContent = `${laeqDb} dBA`;
+
+            row.appendChild(timeSpan);
+            row.appendChild(valSpan);
+            logScrollBox.insertBefore(row, logScrollBox.firstChild);
+        }
+
+        /**
+         * Update MediaStreamTrack diagnostics in the Settings drawer.
+         */
+        function updateTrackDiagnostics(track, engineLabel, isFallback) {
+            if (!track) {
+                diagEngineTag.textContent = 'Inactive';
+                diagEngineTag.className = 'font-mono text-[10px] px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-400';
+                diagSampleRate.textContent = '--';
+                diagChannelCount.textContent = '--';
+                diagEchoCancel.textContent = '--';
+                diagNoiseSupp.textContent = '--';
+                diagAgc.textContent = '--';
+                return;
+            }
+
+            const settings = typeof track.getSettings === 'function' ? track.getSettings() : {};
+            const sr = settings.sampleRate || activeSampleRate;
+            const ch = settings.channelCount !== undefined ? settings.channelCount : 'Unknown';
+
+            function formatBoolFlag(val) {
+                if (val === true) return { text: 'Enabled (Active)', cls: 'font-mono text-amber-400 font-semibold' };
+                if (val === false) return { text: 'Disabled (Off)', cls: 'font-mono text-emerald-400' };
+                return { text: 'Not Reported', cls: 'font-mono text-slate-400' };
+            }
+
+            const ec = formatBoolFlag(settings.echoCancellation);
+            const ns = formatBoolFlag(settings.noiseSuppression);
+            const agc = formatBoolFlag(settings.autoGainControl);
+
+            diagEngineTag.textContent = engineLabel;
+            diagEngineTag.className = isFallback
+                ? 'font-mono text-[10px] px-2 py-0.5 rounded bg-amber-950/80 border border-amber-700/60 text-amber-300'
+                : 'font-mono text-[10px] px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-700/60 text-emerald-300';
+            diagSampleRate.textContent = sr ? `${sr} Hz` : 'Unknown';
+            diagChannelCount.textContent = String(ch);
+            diagEchoCancel.textContent = ec.text;
+            diagEchoCancel.className = ec.cls;
+            diagNoiseSupp.textContent = ns.text;
+            diagNoiseSupp.className = ns.cls;
+            diagAgc.textContent = agc.text;
+            diagAgc.className = agc.cls;
+        }
+
+        /**
+         * Sync all calibration badges, drawer readouts, and immediately recalculate active live levels.
+         * Previously accumulated LAeq energy is preserved with the calibration active at recording time.
+         */
+        function updateCalibrationUI() {
+            const sign = trimOffset > 0 ? '+' : '';
+            const effective = BASELINE_OFFSET + trimOffset;
+
+            headerOffsetBadge.textContent = `Offset: ${sign}${trimOffset} dB`;
+            drawerTrimDisplay.textContent = `${sign}${trimOffset} dB`;
+            drawerEffectiveOffset.textContent = `+${effective} dB`;
+
+            if (isMicActive && smoothedFastEnergy !== null && smoothedSlowEnergy !== null) {
+                const fastDbfs = 10 * Math.log10(Math.max(smoothedFastEnergy, 1e-12));
+                const slowDbfs = 10 * Math.log10(Math.max(smoothedSlowEnergy, 1e-12));
+                latestFastDba = Math.max(MIN_DB, Math.min(MAX_DB, fastDbfs + effective));
+                latestSlowDba = Math.max(MIN_DB, Math.min(MAX_DB, slowDbfs + effective));
+                latestRawDbfs = responseMode === 'fast' ? fastDbfs : slowDbfs;
+                latestActiveDba = responseMode === 'fast' ? latestFastDba : latestSlowDba;
+                refreshDisplay();
+            } else if (isSimActive) {
+                const targetVal = Number(simSlider.value) + trimOffset;
+                latestActiveDba = Math.max(MIN_DB, Math.min(MAX_DB, targetVal));
+                latestFastDba = latestActiveDba;
+                latestSlowDba = latestActiveDba;
+                refreshDisplay();
+            }
+        }
+
+        /**
+         * Adjust the calibration trim offset within [-30, +30] dB.
+         */
+        function adjustTrimOffset(delta) {
+            trimOffset = Math.max(-30, Math.min(30, trimOffset + delta));
+            saveConfirmation.classList.add('hidden');
+            updateCalibrationUI();
+        }
+
+        /**
+         * Load saved trim offset and response mode ('fast' or 'slow') from localStorage on startup.
+         */
+        function loadSavedCalibration() {
+            try {
+                const savedTrim = localStorage.getItem(STORAGE_KEY);
+                if (savedTrim !== null && !Number.isNaN(Number(savedTrim))) {
+                    trimOffset = Math.max(-30, Math.min(30, Number(savedTrim)));
+                }
+                const savedMode = localStorage.getItem(MODE_STORAGE_KEY);
+                if (savedMode === 'fast' || savedMode === 'slow') {
+                    responseMode = savedMode;
+                }
+            } catch (e) {
+                // Ignore storage restrictions
+            }
+            updateResponseModeUI();
+            updateCalibrationUI();
+        }
+
+        /**
+         * Return the display refresh interval in milliseconds for the active response mode.
+         * Fast mode updates every 500ms (0.5s); Slow mode updates every 1000ms (1.0s).
+         */
+        function getDisplayIntervalMs() {
+            return responseMode === 'fast' ? 500 : 1000;
+        }
+
+        /**
+         * Update header badge, live meter refresh labels, segmented toggle buttons, and helper text for Fast / Slow mode.
+         */
+        function updateResponseModeUI() {
+            const isFast = responseMode === 'fast';
+
+            headerModeBadge.textContent = isFast ? 'FAST' : 'SLOW';
+            headerModeBadge.className = isFast
+                ? 'px-2.5 py-1.5 rounded-full bg-sky-950/70 border border-sky-700/60 text-xs font-mono font-semibold text-sky-300 tracking-wide'
+                : 'px-2.5 py-1.5 rounded-full bg-amber-950/70 border border-amber-700/60 text-xs font-mono font-semibold text-amber-300 tracking-wide';
+
+            liveRefreshBadge.textContent = isFast ? '0.5s Refresh' : '1.0s Refresh';
+            liveRefreshCaption.textContent = isFast
+                ? 'Live Display • 125ms FAST Power Weighting'
+                : 'Live Display • 1.0s SLOW Power Weighting';
+
+            drawerModeTag.textContent = isFast ? 'Fast (125ms)' : 'Slow (1.0s)';
+            drawerModeTag.className = isFast
+                ? 'font-mono text-[11px] font-semibold px-2 py-0.5 rounded bg-sky-950/80 border border-sky-700/60 text-sky-300'
+                : 'font-mono text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-950/80 border border-amber-700/60 text-amber-300';
+
+            if (isFast) {
+                modeFastBtn.className = 'py-2 px-3 rounded-lg bg-emerald-600 text-white font-semibold text-xs transition-all shadow-sm cursor-pointer';
+                modeSlowBtn.className = 'py-2 px-3 rounded-lg text-slate-400 hover:text-slate-100 font-semibold text-xs transition-all cursor-pointer';
+                modeHelperText.innerHTML = '<strong class="text-slate-200">Fast (125ms):</strong> Linear mean-square power exponential averaging with τ = 125ms (0.5s display refresh).';
+            } else {
+                modeSlowBtn.className = 'py-2 px-3 rounded-lg bg-emerald-600 text-white font-semibold text-xs transition-all shadow-sm cursor-pointer';
+                modeFastBtn.className = 'py-2 px-3 rounded-lg text-slate-400 hover:text-slate-100 font-semibold text-xs transition-all cursor-pointer';
+                modeHelperText.innerHTML = '<strong class="text-slate-200">Slow (1.0s):</strong> Linear mean-square power exponential averaging with τ = 1.0s (1.0s display refresh).';
+            }
+        }
+
+        /**
+         * Switch between 'fast' and 'slow' response modes, persist to localStorage,
+         * restart the display refresh timer at the matching cadence (500ms vs 1000ms),
+         * and recalculate active level immediately without resetting LAeq or calibration.
+         */
+        function setResponseMode(newMode) {
+            if (newMode !== 'fast' && newMode !== 'slow') return;
+            responseMode = newMode;
+            try {
+                localStorage.setItem(MODE_STORAGE_KEY, responseMode);
+            } catch (e) {
+                // Ignore storage restrictions
+            }
+            updateResponseModeUI();
+
+            // Immediately restart display timer with new cadence if currently active
+            if (isMicActive || isSimActive) {
+                if (displayIntervalId) {
+                    clearInterval(displayIntervalId);
+                    displayIntervalId = null;
+                }
+                displayIntervalId = setInterval(refreshDisplay, getDisplayIntervalMs());
+            }
+
+            updateCalibrationUI();
+        }
+
+        /**
+         * Update LAFmax (maximum 125ms FAST A-weighted sound level observed in session).
+         */
+        function updatePeakTracker(candidateFastDba) {
+            if (candidateFastDba === null || Number.isNaN(candidateFastDba)) return;
+            const roundedPeak = Math.round(candidateFastDba);
+            if (peakDba === null || roundedPeak > peakDba) {
+                peakDba = roundedPeak;
+                peakDbDisplay.textContent = peakDba;
+                peakTimestamp.textContent = `LAFmax at ${formatTime(new Date())}`;
+            }
+        }
+
+        /**
+         * Refresh the main readout, status pill, pointer, and drawer readout (runs every 0.5s in Fast mode or 1.0s in Slow mode).
+         */
+        function refreshDisplay() {
+            if (latestActiveDba === null) return;
+
+            const roundedDb = Math.round(latestActiveDba);
+            const category = getDbCategory(roundedDb);
+
+            currentDbDisplay.textContent = roundedDb;
+            currentDbDisplay.className = `font-mono font-extrabold text-7xl sm:text-8xl tracking-tight tabular-nums transition-colors duration-300 ${category.textClass}`;
+
+            currentLevelDescriptor.textContent = category.summary;
+            currentLevelDescriptor.className = `mt-3 px-4 py-1.5 rounded-full border text-sm font-medium ${category.pillClass}`;
+
+            updateScalePointer(latestActiveDba);
+
+            // Update drawer live calibration readout
+            drawerCalibratedDb.textContent = roundedDb;
+            if (isMicActive && latestRawDbfs !== null) {
+                drawerRawDbfs.textContent = `${latestRawDbfs.toFixed(1)} dBFS(A)`;
+            } else if (isSimActive) {
+                drawerRawDbfs.textContent = 'Simulator Active';
+            } else {
+                drawerRawDbfs.textContent = '-- dBFS(A)';
+            }
+
+            if (latestFastDba !== null) {
+                updatePeakTracker(latestFastDba);
+            }
+        }
+
+        /**
+         * Accumulate cumulative session NIOSH noise dose using continuous sub-second energy blocks
+         * (85 dBA = 100% over 28,800s, 3 dB exchange rate, evaluated for calibrated levels >= 80 dBA).
+         */
+        function accumulateSessionNioshDose(blockMeanPower, dtSeconds) {
+            if (dtSeconds <= 0 || blockMeanPower <= 0) return;
+            const effectiveOffset = BASELINE_OFFSET + trimOffset;
+            const blockDba = 10 * Math.log10(Math.max(blockMeanPower, 1e-12)) + effectiveOffset;
+            if (blockDba >= 80) {
+                const allowedSeconds = 28800 * Math.pow(2, (85 - blockDba) / 3);
+                cumulativeNioshDosePct += (dtSeconds / allowedSeconds) * 100;
+            }
+        }
+
+        /**
+         * Synchronize the 60-second LAeq interval directly with accumulated active measurement
+         * duration (minuteSampleWeight in seconds). Applies the active calibration gain
+         * 10^((BASELINE_OFFSET + trimOffset)/10) to each block at the time of measurement so
+         * changing trim mid-interval never alters previously accumulated energy.
+         */
+        function accumulateLaeqEnergy(meanSquarePower, dtSeconds) {
+            if (dtSeconds <= 0) return;
+            const safePower = Math.max(meanSquarePower, 1e-12);
+            const effectiveOffset = BASELINE_OFFSET + trimOffset;
+            const calibrationPowerGain = Math.pow(10, effectiveOffset / 10);
+            const calibratedPower = safePower * calibrationPowerGain;
+            let remainingDt = dtSeconds;
+
+            while (remainingDt > 0) {
+                const spaceLeft = LAEQ_INTERVAL_SECONDS - minuteSampleWeight;
+                if (remainingDt < spaceLeft) {
+                    minuteCalibratedEnergySum += calibratedPower * remainingDt;
+                    minuteSampleWeight += remainingDt;
+                    remainingDt = 0;
+                } else {
+                    // Complete an exact 60.0-second active measurement window
+                    minuteCalibratedEnergySum += calibratedPower * spaceLeft;
+                    minuteSampleWeight += spaceLeft;
+                    remainingDt -= spaceLeft;
+
+                    const intervalMeanCalibratedEnergy = minuteCalibratedEnergySum / minuteSampleWeight;
+                    const laeq1Min = Math.round(
+                        Math.max(MIN_DB, Math.min(MAX_DB, 10 * Math.log10(Math.max(intervalMeanCalibratedEnergy, 1e-12))))
+                    );
+                    appendMinuteLogEntry(laeq1Min);
+
+                    minuteCalibratedEnergySum = 0;
+                    minuteSampleWeight = 0;
+                }
+            }
+        }
+
+        /**
+         * Process a non-overlapping block of A-weighted mean-square power over duration dtSeconds.
+         * Used by simulator mode and shared sample-block processing.
+         */
+        function processAWeightedPowerBlock(meanSquarePower, dtSeconds, quantumMaxFastPower) {
+            const safePower = Math.max(meanSquarePower, 1e-12);
+
+            if (smoothedFastEnergy === null || smoothedSlowEnergy === null) {
+                smoothedFastEnergy = safePower;
+                smoothedSlowEnergy = safePower;
+            } else {
+                const alphaFast = 1 - Math.exp(-dtSeconds / 0.125);
+                const alphaSlow = 1 - Math.exp(-dtSeconds / 1.0);
+                smoothedFastEnergy += alphaFast * (safePower - smoothedFastEnergy);
+                smoothedSlowEnergy += alphaSlow * (safePower - smoothedSlowEnergy);
+            }
+
+            // Accumulate calibrated linear A-weighted acoustic energy synchronized to exact active duration
+            accumulateLaeqEnergy(safePower, dtSeconds);
+
+            // Accumulate continuous sub-second session NIOSH dose
+            accumulateSessionNioshDose(safePower, dtSeconds);
+
+            // Convert linear weighted power to dBFS(A) and apply device calibration offset
+            const effectiveOffset = BASELINE_OFFSET + trimOffset;
+            const fastDbfs = 10 * Math.log10(Math.max(smoothedFastEnergy, 1e-12));
+            const slowDbfs = 10 * Math.log10(Math.max(smoothedSlowEnergy, 1e-12));
+
+            latestFastDba = Math.max(MIN_DB, Math.min(MAX_DB, fastDbfs + effectiveOffset));
+            latestSlowDba = Math.max(MIN_DB, Math.min(MAX_DB, slowDbfs + effectiveOffset));
+
+            latestRawDbfs = responseMode === 'fast' ? fastDbfs : slowDbfs;
+            latestActiveDba = responseMode === 'fast' ? latestFastDba : latestSlowDba;
+
+            // Check sample-accurate LAFmax peak across the quantum
+            const peakPower = quantumMaxFastPower !== undefined ? Math.max(quantumMaxFastPower, smoothedFastEnergy) : smoothedFastEnergy;
+            const quantumPeakDba = Math.max(MIN_DB, Math.min(MAX_DB, 10 * Math.log10(Math.max(peakPower, 1e-12)) + effectiveOffset));
+            updatePeakTracker(quantumPeakDba);
+        }
+
+        /**
+         * Continuous simulation loop (~60 fps) using linear-power exponential weighting
+         * for both FAST (125ms) and SLOW (1.0s) and active-duration energy integration for LAeq.
+         */
+        function runSimulatorLoop(nowMs) {
+            if (!isSimActive) return;
+
+            const currentMs = typeof nowMs === 'number' ? nowMs : performance.now();
+            const dt = lastSimUpdateTime !== null
+                ? Math.min(0.25, Math.max(0.001, (currentMs - lastSimUpdateTime) / 1000))
+                : (1 / 60);
+            lastSimUpdateTime = currentMs;
+
+            const targetDba = Number(simSlider.value) + trimOffset;
+            const jitter = (Math.random() - 0.5) * 0.8;
+            const instantDba = Math.max(MIN_DB, Math.min(MAX_DB, targetDba + jitter));
+
+            const effectiveOffset = BASELINE_OFFSET + trimOffset;
+            const equivDbfs = instantDba - effectiveOffset;
+            const instantPower = Math.pow(10, equivDbfs / 10);
+
+            processAWeightedPowerBlock(instantPower, dt);
+
+            simLoopId = requestAnimationFrame(runSimulatorLoop);
+        }
+
+        /**
+         * Periodic UI status updater for the active 60-second LAeq progress bar, running LAeq readout,
+         * and Session NIOSH Dose readout (driven by exact accumulated active sample duration).
+         */
+        function updateLaeqAndDoseStatusUI() {
+            if (!isMicActive && !isSimActive) return;
+
+            if (minuteSampleWeight > 0 && minuteCalibratedEnergySum > 0) {
+                const meanCalibratedEnergy = minuteCalibratedEnergySum / minuteSampleWeight;
+                const runningLaeq = Math.round(
+                    Math.max(MIN_DB, Math.min(MAX_DB, 10 * Math.log10(Math.max(meanCalibratedEnergy, 1e-12))))
+                );
+                runningMinuteAvg.textContent = `${runningLaeq} dBA`;
+            } else {
+                runningMinuteAvg.textContent = '-- dBA';
+            }
+
+            const remaining = Math.max(0, Math.ceil(LAEQ_INTERVAL_SECONDS - minuteSampleWeight));
+            minuteCountdown.textContent = `${remaining}s`;
+            const pctComplete = Math.min(100, (minuteSampleWeight / LAEQ_INTERVAL_SECONDS) * 100);
+            minuteProgressBar.style.width = `${pctComplete.toFixed(1)}%`;
+
+            sessionNioshDose.textContent = `${cumulativeNioshDosePct.toFixed(2)}%`;
+            if (cumulativeNioshDosePct >= 100) {
+                sessionNioshDose.className = 'font-mono font-bold text-red-400 tabular-nums';
+            } else if (cumulativeNioshDosePct >= 50) {
+                sessionNioshDose.className = 'font-mono font-semibold text-amber-400 tabular-nums';
+            } else {
+                sessionNioshDose.className = 'font-mono font-semibold text-emerald-400 tabular-nums';
+            }
+        }
+
+        /**
+         * Start mode-specific display interval (500ms Fast / 1000ms Slow) and status UI updater.
+         */
+        function ensureMonitoringTimersRunning() {
+            if (!displayIntervalId) {
+                displayIntervalId = setInterval(refreshDisplay, getDisplayIntervalMs());
+            }
+            if (!statusTickIntervalId) {
+                statusTickIntervalId = setInterval(updateLaeqAndDoseStatusUI, 250);
+            }
+        }
+
+        /**
+         * Stop intervals if neither microphone nor simulator is active.
+         */
+        function stopMonitoringTimersIfIdle() {
+            if (isMicActive || isSimActive) return;
+
+            if (displayIntervalId) {
+                clearInterval(displayIntervalId);
+                displayIntervalId = null;
+            }
+            if (statusTickIntervalId) {
+                clearInterval(statusTickIntervalId);
+                statusTickIntervalId = null;
+            }
+
+            latestFastDba = null;
+            latestSlowDba = null;
+            latestActiveDba = null;
+            currentDbDisplay.textContent = '--';
+            currentDbDisplay.className = 'font-mono font-extrabold text-7xl sm:text-8xl tracking-tight text-emerald-400 tabular-nums transition-colors duration-300';
+            currentLevelDescriptor.textContent = 'Press Start Microphone or Enable Simulator';
+            currentLevelDescriptor.className = 'mt-3 px-4 py-1.5 rounded-full bg-slate-900 border border-slate-700 text-sm font-medium text-slate-300';
+            drawerCalibratedDb.textContent = '--';
+            drawerRawDbfs.textContent = '-- dBFS(A)';
+            updateScalePointer(MIN_DB);
+        }
+
+        /**
+         * Build and register an AudioWorkletProcessor that processes every sequential A-weighted
+         * sample at the native AudioContext sampleRate without overlaps or dropped samples.
+         */
+        async function createSequentialSplWorklet(ctx) {
+            const processorCode = `
+                class SplEnergyProcessor extends AudioWorkletProcessor {
+                    constructor() {
+                        super();
+                        this.fastPower = 1e-12;
+                        this.slowPower = 1e-12;
+                        this.initialized = false;
+                        this.accumEnergy = 0;
+                        this.accumSamples = 0;
+                        this.quantumMaxFast = 1e-12;
+                        this.framesSincePost = 0;
+                        this.alphaFast = 1 - Math.exp(-1 / (0.125 * sampleRate));
+                        this.alphaSlow = 1 - Math.exp(-1 / (1.0 * sampleRate));
+                    }
+                    process(inputs) {
+                        const input = inputs[0];
+                        if (!input || !input[0] || input[0].length === 0) return true;
+                        const channel = input[0];
+                        const len = channel.length;
+
+                        for (let i = 0; i < len; i++) {
+                            const s = channel[i];
+                            const p = Math.max(s * s, 1e-12);
+                            if (!this.initialized) {
+                                this.fastPower = p;
+                                this.slowPower = p;
+                                this.initialized = true;
+                            } else {
+                                this.fastPower += this.alphaFast * (p - this.fastPower);
+                                this.slowPower += this.alphaSlow * (p - this.slowPower);
+                            }
+                            if (this.fastPower > this.quantumMaxFast) {
+                                this.quantumMaxFast = this.fastPower;
+                            }
+                            this.accumEnergy += p;
+                        }
+                        this.accumSamples += len;
+                        this.framesSincePost += 1;
+
+                        // Post ~60 times per second (~every 6 quanta at 48 kHz)
+                        if (this.framesSincePost >= 6) {
+                            this.port.postMessage({
+                                fastPower: this.fastPower,
+                                slowPower: this.slowPower,
+                                quantumMaxFast: this.quantumMaxFast,
+                                accumEnergy: this.accumEnergy,
+                                accumSamples: this.accumSamples
+                            });
+                            this.accumEnergy = 0;
+                            this.accumSamples = 0;
+                            this.quantumMaxFast = 1e-12;
+                            this.framesSincePost = 0;
+                        }
+                        return true;
+                    }
+                }
+                registerProcessor('spl-energy-processor', SplEnergyProcessor);
+            `;
+            const dataUrl = 'data:application/javascript;base64,' + btoa(processorCode);
+            try {
+                await ctx.audioWorklet.addModule(dataUrl);
+                return new AudioWorkletNode(ctx, 'spl-energy-processor');
+            } catch (dataErr) {
+                const blob = new Blob([processorCode], { type: 'application/javascript' });
+                const blobUrl = URL.createObjectURL(blob);
+                try {
+                    await ctx.audioWorklet.addModule(blobUrl);
+                    return new AudioWorkletNode(ctx, 'spl-energy-processor');
+                } finally {
+                    URL.revokeObjectURL(blobUrl);
+                }
+            }
+        }
+
+        /**
+         * Create a sequential, non-overlapping ScriptProcessorNode fallback for environments
+         * where AudioWorklet is unavailable. Initializes FAST and SLOW state on the very first
+         * sample exactly once, matching AudioWorklet sample-by-sample calculations identically.
+         */
+        function createSequentialScriptFallback(ctx) {
+            if (typeof ctx.createScriptProcessor !== 'function') {
+                throw new Error('Sequential audio processing (AudioWorklet / ScriptProcessor) is not supported in this browser.');
+            }
+            const bufferSize = 1024;
+            const node = ctx.createScriptProcessor(bufferSize, 1, 1);
+            const alphaFast = 1 - Math.exp(-1 / (0.125 * ctx.sampleRate));
+            const alphaSlow = 1 - Math.exp(-1 / (1.0 * ctx.sampleRate));
+            let isInitialized = false;
+            let localFast = 1e-12;
+            let localSlow = 1e-12;
+
+            node.onaudioprocess = (event) => {
+                if (!isMicActive) return;
+                const channel = event.inputBuffer.getChannelData(0);
+                const len = channel.length;
+                if (!len) return;
+
+                let quantumMaxFast = 1e-12;
+                let accumEnergy = 0;
+
+                for (let i = 0; i < len; i++) {
+                    const s = channel[i];
+                    const p = Math.max(s * s, 1e-12);
+                    if (!isInitialized) {
+                        localFast = p;
+                        localSlow = p;
+                        isInitialized = true;
+                    } else {
+                        localFast += alphaFast * (p - localFast);
+                        localSlow += alphaSlow * (p - localSlow);
+                    }
+                    if (localFast > quantumMaxFast) {
+                        quantumMaxFast = localFast;
+                    }
+                    accumEnergy += p;
+                }
+
+                smoothedFastEnergy = localFast;
+                smoothedSlowEnergy = localSlow;
+
+                const blockDt = len / activeSampleRate;
+                const blockMeanPower = accumEnergy / len;
+
+                accumulateLaeqEnergy(blockMeanPower, blockDt);
+                accumulateSessionNioshDose(blockMeanPower, blockDt);
+
+                const effectiveOffset = BASELINE_OFFSET + trimOffset;
+                const fastDbfs = 10 * Math.log10(Math.max(localFast, 1e-12));
+                const slowDbfs = 10 * Math.log10(Math.max(localSlow, 1e-12));
+                const peakDbfs = 10 * Math.log10(Math.max(quantumMaxFast, 1e-12));
+
+                latestFastDba = Math.max(MIN_DB, Math.min(MAX_DB, fastDbfs + effectiveOffset));
+                latestSlowDba = Math.max(MIN_DB, Math.min(MAX_DB, slowDbfs + effectiveOffset));
+                latestRawDbfs = responseMode === 'fast' ? fastDbfs : slowDbfs;
+                latestActiveDba = responseMode === 'fast' ? latestFastDba : latestSlowDba;
+
+                const quantumPeakDba = Math.max(MIN_DB, Math.min(MAX_DB, peakDbfs + effectiveOffset));
+                updatePeakTracker(quantumPeakDba);
+            };
+
+            return node;
+        }
+
+        /**
+         * Shared handler for incoming sequential A-weighted energy packets from AudioWorklet.
+         */
+        function handleWorkletEnergyMessage(event) {
+            if (!isMicActive) return;
+            const { fastPower, slowPower, quantumMaxFast, accumEnergy, accumSamples } = event.data;
+            smoothedFastEnergy = fastPower;
+            smoothedSlowEnergy = slowPower;
+
+            const blockDt = accumSamples / activeSampleRate;
+            const blockMeanPower = accumSamples > 0 ? (accumEnergy / accumSamples) : fastPower;
+
+            accumulateLaeqEnergy(blockMeanPower, blockDt);
+            accumulateSessionNioshDose(blockMeanPower, blockDt);
+
+            const effectiveOffset = BASELINE_OFFSET + trimOffset;
+            const fastDbfs = 10 * Math.log10(Math.max(fastPower, 1e-12));
+            const slowDbfs = 10 * Math.log10(Math.max(slowPower, 1e-12));
+            const peakDbfs = 10 * Math.log10(Math.max(quantumMaxFast, 1e-12));
+
+            latestFastDba = Math.max(MIN_DB, Math.min(MAX_DB, fastDbfs + effectiveOffset));
+            latestSlowDba = Math.max(MIN_DB, Math.min(MAX_DB, slowDbfs + effectiveOffset));
+            latestRawDbfs = responseMode === 'fast' ? fastDbfs : slowDbfs;
+            latestActiveDba = responseMode === 'fast' ? latestFastDba : latestSlowDba;
+
+            const quantumPeakDba = Math.max(MIN_DB, Math.min(MAX_DB, peakDbfs + effectiveOffset));
+            updatePeakTracker(quantumPeakDba);
+        }
+
+        /**
+         * Reliably tear down all audio nodes, stop all MediaStreamTracks, close AudioContext,
+         * reset flags, restore UI controls, and stop idle timers. Used by both stopMicrophone()
+         * and any mid-startup failure in startMicrophone().
+         */
+        function cleanupAudioPipeline() {
+            isStartingMic = false;
+            isMicActive = false;
+            latestRawDbfs = null;
+            smoothedFastEnergy = null;
+            smoothedSlowEnergy = null;
+            latestFastDba = null;
+            latestSlowDba = null;
+
+            if (workletNode) {
+                try {
+                    workletNode.port.onmessage = null;
+                    workletNode.disconnect();
+                } catch (e) {}
+                workletNode = null;
+            }
+            if (scriptFallbackNode) {
+                try {
+                    scriptFallbackNode.onaudioprocess = null;
+                    scriptFallbackNode.disconnect();
+                } catch (e) {}
+                scriptFallbackNode = null;
+            }
+            if (silentSinkNode) {
+                try {
+                    silentSinkNode.disconnect();
+                } catch (e) {}
+                silentSinkNode = null;
+            }
+            if (Array.isArray(aWeightingStages)) {
+                aWeightingStages.forEach(node => {
+                    try {
+                        node.disconnect();
+                    } catch (e) {}
+                });
+            }
+            aWeightingStages = [];
+
+            if (micSourceNode) {
+                try {
+                    micSourceNode.disconnect();
+                } catch (e) {}
+                micSourceNode = null;
+            }
+            if (micStream) {
+                micStream.getTracks().forEach(track => {
+                    try {
+                        track.stop();
+                    } catch (e) {}
+                });
+                micStream = null;
+            }
+            if (audioContext) {
+                try {
+                    audioContext.close().catch(() => {});
+                } catch (e) {}
+                audioContext = null;
+            }
+
+            updateTrackDiagnostics(null, 'Inactive', false);
+
+            micToggleBtn.disabled = false;
+            micToggleBtn.className = 'w-full py-3.5 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white font-semibold text-sm shadow-lg shadow-emerald-950/60 transition-all flex items-center justify-center gap-2.5 cursor-pointer';
+            micBtnLabel.textContent = 'Start Microphone';
+            statusDot.className = 'w-2 h-2 rounded-full bg-slate-500';
+            statusText.textContent = 'Standby — Ready';
+
+            stopMonitoringTimersIfIdle();
+        }
+
+        /**
+         * Start Microphone Capture with Bilinear Digital A-Weighting Filter Chain
+         * and Sequential Non-Overlapping Sample Processing.
+         * Requests getUserMedia directly inside the user click gesture (with fallback to basic
+         * { audio: true } constraints if strict audio flags are rejected) and guarantees full
+         * resource cleanup if any error occurs during startup.
+         */
+        async function startMicrophone() {
+            if (isMicActive || isStartingMic) return;
+            isStartingMic = true;
+            micToggleBtn.disabled = true;
+            micBtnLabel.textContent = 'Requesting Mic Access...';
+            statusDot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
+            statusText.textContent = 'Requesting Microphone...';
+            toastBanner.classList.add('hidden');
+
+            let permissionTimeoutId = null;
+
+            try {
+                if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                    throw new Error('Microphone API is unavailable (requires HTTPS or localhost, or iframe allow="microphone" permission).');
+                }
+
+                // Request microphone permission immediately on user click, with fallback to { audio: true }
+                const getStreamPromise = navigator.mediaDevices.getUserMedia({
+                    audio: {
+                        echoCancellation: false,
+                        noiseSuppression: false,
+                        autoGainControl: false
+                    }
+                }).catch((constraintErr) => {
+                    if (constraintErr && (constraintErr.name === 'OverconstrainedError' || constraintErr.name === 'TypeError')) {
+                        return navigator.mediaDevices.getUserMedia({ audio: true });
+                    }
+                    throw constraintErr;
+                });
+
+                const timeoutPromise = new Promise((_, reject) => {
+                    permissionTimeoutId = setTimeout(() => {
+                        reject(new Error('Microphone permission request timed out or was blocked by the browser/preview frame.'));
+                    }, 12000);
+                });
+
+                const stream = await Promise.race([getStreamPromise, timeoutPromise]);
+                if (permissionTimeoutId) {
+                    clearTimeout(permissionTimeoutId);
+                    permissionTimeoutId = null;
+                }
+
+                micStream = stream;
+
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) {
+                    throw new Error('Web Audio API is not supported in this browser.');
+                }
+                audioContext = new AudioCtx();
+                if (audioContext.state === 'suspended') {
+                    await audioContext.resume();
+                }
+
+                activeSampleRate = audioContext.sampleRate;
+                micSourceNode = audioContext.createMediaStreamSource(stream);
+
+                // Cascaded 6th-order bilinear digital A-weighting filter chain (exact 0 dB at 1000 Hz)
+                aWeightingStages = createAWeightingFilterChain(audioContext);
+                micSourceNode.connect(aWeightingStages[0]);
+                aWeightingStages[0].connect(aWeightingStages[1]);
+                aWeightingStages[1].connect(aWeightingStages[2]);
+
+                // If simulator was enabled, turn it off cleanly so real mic takes priority
+                if (isSimActive) {
+                    isSimActive = false;
+                    if (simLoopId) {
+                        cancelAnimationFrame(simLoopId);
+                        simLoopId = null;
+                    }
+                    lastSimUpdateTime = null;
+                    simToggle.checked = false;
+                    simControls.classList.add('hidden');
+                }
+
+                smoothedFastEnergy = null;
+                smoothedSlowEnergy = null;
+                isMicActive = true;
+
+                // Prefer sequential sample-accurate AudioWorklet; fall back to sequential non-overlapping ScriptProcessor
+                let engineLabel = 'AudioWorklet (A-Weighted)';
+                let isFallback = false;
+
+                if (audioContext.audioWorklet) {
+                    try {
+                        workletNode = await createSequentialSplWorklet(audioContext);
+                        aWeightingStages[2].connect(workletNode);
+                        silentSinkNode = audioContext.createGain();
+                        silentSinkNode.gain.value = 0;
+                        workletNode.connect(silentSinkNode);
+                        silentSinkNode.connect(audioContext.destination);
+                        workletNode.port.onmessage = handleWorkletEnergyMessage;
+                    } catch (workletErr) {
+                        // Clean up partial worklet state before initializing sequential fallback
+                        if (workletNode) {
+                            try { workletNode.disconnect(); } catch (e) {}
+                            workletNode = null;
+                        }
+                        if (silentSinkNode) {
+                            try { silentSinkNode.disconnect(); } catch (e) {}
+                            silentSinkNode = null;
+                        }
+                        scriptFallbackNode = createSequentialScriptFallback(audioContext);
+                        aWeightingStages[2].connect(scriptFallbackNode);
+                        silentSinkNode = audioContext.createGain();
+                        silentSinkNode.gain.value = 0;
+                        scriptFallbackNode.connect(silentSinkNode);
+                        silentSinkNode.connect(audioContext.destination);
+                        engineLabel = 'Sequential Fallback (A-Weighted)';
+                        isFallback = true;
+                    }
+                } else {
+                    scriptFallbackNode = createSequentialScriptFallback(audioContext);
+                    aWeightingStages[2].connect(scriptFallbackNode);
+                    silentSinkNode = audioContext.createGain();
+                    silentSinkNode.gain.value = 0;
+                    scriptFallbackNode.connect(silentSinkNode);
+                    silentSinkNode.connect(audioContext.destination);
+                    engineLabel = 'Sequential Fallback (A-Weighted)';
+                    isFallback = true;
+                }
+
+                const audioTrack = stream.getAudioTracks()[0] || null;
+                updateTrackDiagnostics(audioTrack, engineLabel, isFallback);
+
+                // Update Button & Status UI
+                isStartingMic = false;
+                micToggleBtn.disabled = false;
+                micToggleBtn.className = 'w-full py-3.5 px-5 rounded-xl bg-rose-600 hover:bg-rose-500 active:scale-[0.99] text-white font-semibold text-sm shadow-lg shadow-rose-950/60 transition-all flex items-center justify-center gap-2.5 cursor-pointer';
+                micBtnLabel.textContent = 'Stop Microphone';
+                statusDot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+                statusText.textContent = 'Microphone Live (dBA)';
+
+                ensureMonitoringTimersRunning();
+            } catch (err) {
+                if (permissionTimeoutId) {
+                    clearTimeout(permissionTimeoutId);
+                    permissionTimeoutId = null;
+                }
+                // Guarantee complete teardown of stream tracks, AudioContext, nodes, flags, and UI
+                cleanupAudioPipeline();
+                const errName = err && err.name ? `${err.name}: ` : '';
+                const detail = err && err.message ? err.message : 'Access denied or blocked by preview iframe';
+                showToast(`Microphone unavailable (${errName}${detail}). If viewing inside a sandboxed preview, download/open the HTML file directly or use Test Simulator Mode.`);
+            }
+        }
+
+        /**
+         * Stop Microphone Capture cleanly while preserving accumulated 1-minute LAeq energy
+         * and session NIOSH dose across measurement interruptions.
+         */
+        function stopMicrophone() {
+            cleanupAudioPipeline();
+        }
+
+        // Toggle Microphone Button
+        micToggleBtn.addEventListener('click', () => {
+            if (isStartingMic) return;
+            if (isMicActive) {
+                stopMicrophone();
+            } else {
+                startMicrophone();
+            }
+        });
+
+        // Reset Peak (LAFmax) Button
+        resetPeakBtn.addEventListener('click', () => {
+            peakDba = latestFastDba !== null ? Math.round(latestFastDba) : null;
+            if (peakDba !== null) {
+                peakDbDisplay.textContent = peakDba;
+                peakTimestamp.textContent = `LAFmax reset at ${formatTime(new Date())}`;
+            } else {
+                peakDbDisplay.textContent = '--';
+                peakTimestamp.textContent = 'Max FAST A-weighted level';
+            }
+        });
+
+        // Single-Point Reference SPL Meter Calibration Match Button
+        matchRefBtn.addEventListener('click', () => {
+            const targetDba = Number(refMeterInput.value);
+            if (Number.isNaN(targetDba) || targetDba < MIN_DB || targetDba > MAX_DB) {
+                showToast('Enter a reference SPL meter reading between 30 and 120 dBA.');
+                return;
+            }
+            if (isMicActive && latestRawDbfs !== null) {
+                const neededTrim = Math.round(targetDba - (latestRawDbfs + BASELINE_OFFSET));
+                trimOffset = Math.max(-30, Math.min(30, neededTrim));
+                saveConfirmation.classList.add('hidden');
+                updateCalibrationUI();
+            } else if (isSimActive) {
+                const neededTrim = Math.round(targetDba - Number(simSlider.value));
+                trimOffset = Math.max(-30, Math.min(30, neededTrim));
+                saveConfirmation.classList.add('hidden');
+                updateCalibrationUI();
+            } else {
+                showToast('Start the microphone first so the app can match your reference SPL meter.');
+            }
+        });
+
+        // Simulator Mode Toggle
+        simToggle.addEventListener('change', (e) => {
+            if (e.target.checked) {
+                if (isMicActive) {
+                    stopMicrophone();
+                }
+                isSimActive = true;
+                smoothedFastEnergy = null;
+                smoothedSlowEnergy = null;
+                lastSimUpdateTime = null;
+                simControls.classList.remove('hidden');
+                statusDot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
+                statusText.textContent = 'Simulator Mode Active';
+                runSimulatorLoop(performance.now());
+                ensureMonitoringTimersRunning();
+            } else {
+                isSimActive = false;
+                if (simLoopId) {
+                    cancelAnimationFrame(simLoopId);
+                    simLoopId = null;
+                }
+                smoothedFastEnergy = null;
+                smoothedSlowEnergy = null;
+                lastSimUpdateTime = null;
+                simControls.classList.add('hidden');
+                statusDot.className = 'w-2 h-2 rounded-full bg-slate-500';
+                statusText.textContent = 'Standby — Ready';
+                stopMonitoringTimersIfIdle();
+            }
+        });
+
+        // Simulator Slider Input
+        simSlider.addEventListener('input', (e) => {
+            simSliderVal.textContent = `${e.target.value} dBA`;
+        });
+
+        // Clear 1-Minute Log History & Reset Current Interval / Session Dose
+        clearLogBtn.addEventListener('click', () => {
+            logScrollBox.innerHTML = '';
+            logScrollBox.appendChild(logEmptyState);
+            minuteCalibratedEnergySum = 0;
+            minuteSampleWeight = 0;
+            cumulativeNioshDosePct = 0;
+            minuteCountdown.textContent = '60s';
+            minuteProgressBar.style.width = '0%';
+            runningMinuteAvg.textContent = '-- dBA';
+            sessionNioshDose.textContent = '0.00%';
+            sessionNioshDose.className = 'font-mono font-semibold text-emerald-400 tabular-nums';
+        });
+
+        // Settings Drawer Open / Close Handlers
+        function openSettingsDrawer() {
+            saveConfirmation.classList.add('hidden');
+            settingsDrawer.classList.remove('translate-x-full');
+        }
+
+        function closeSettingsDrawer() {
+            settingsDrawer.classList.add('translate-x-full');
+        }
+
+        openSettingsBtn.addEventListener('click', openSettingsDrawer);
+        closeSettingsBtn.addEventListener('click', closeSettingsDrawer);
+        drawerDoneBtn.addEventListener('click', closeSettingsDrawer);
+
+        // Response Weighting (Fast / Slow) Segmented Toggle Buttons
+        modeFastBtn.addEventListener('click', () => setResponseMode('fast'));
+        modeSlowBtn.addEventListener('click', () => setResponseMode('slow'));
+
+        // Trim Buttons (-5 dB, -1 dB, +1 dB, +5 dB)
+        trimMinus5Btn.addEventListener('click', () => adjustTrimOffset(-5));
+        trimMinus1Btn.addEventListener('click', () => adjustTrimOffset(-1));
+        trimPlus1Btn.addEventListener('click', () => adjustTrimOffset(1));
+        trimPlus5Btn.addEventListener('click', () => adjustTrimOffset(5));
+
+        // Reset Trim to Default (+100 nominal baseline, 0 dB trim)
+        resetTrimBtn.addEventListener('click', () => {
+            trimOffset = 0;
+            saveConfirmation.classList.add('hidden');
+            updateCalibrationUI();
+        });
+
+        // Save Calibration Offset & Response Mode to Browser Storage
+        saveCalibrationBtn.addEventListener('click', () => {
+            try {
+                localStorage.setItem(STORAGE_KEY, String(trimOffset));
+                localStorage.setItem(MODE_STORAGE_KEY, responseMode);
+            } catch (e) {
+                // Ignore storage errors if blocked
+            }
+            saveConfirmation.classList.remove('hidden');
+            updateCalibrationUI();
+        });
+
+        // Initialize saved calibration & response mode immediately on page load
+        loadSavedCalibration();
+    </script>
+</body>
+</html>
